@@ -156,8 +156,10 @@ def apply_F_to_columns(
             column-values and scalar z, returns its [L×k] projection.  Must
             preserve zero‐padding so no new nonzeros appear.
         buckets : list of 1D LongTensors
-            Disjoint subsets of column indices, covering all columns of M.  Within
-            each bucket, columns are zero-padded only up to that bucket’s max nnz.
+            Disjoint subsets of column indices. Columns not listed keep their
+            stored values, so successive calls can project different groups
+            into the same buffer. Within each bucket, columns are zero-padded
+            only up to that bucket’s max nnz.
         output_tensor : torch.Tensor, optional
             Pre-allocated values tensor to write into instead of allocating a new one.
 
@@ -174,7 +176,12 @@ def apply_F_to_columns(
     rowi = M.row_indices()  # shape (nnz,)
     vals = M.values()  # shape (nnz,)
 
-    new_vals = torch.empty_like(vals)
+    # Callers such as MatchingSolverDualObjectiveFunction project one
+    # constraint group at a time into the same buffer. Columns absent from
+    # `buckets` must keep their current values. empty_like left those
+    # positions uninitialized, and the copy below then replaced every
+    # stored value — including other groups — with garbage.
+    new_vals = vals.clone()
 
     for cols in buckets:
         K = cols.numel()
