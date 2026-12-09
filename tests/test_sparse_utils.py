@@ -180,6 +180,34 @@ class TestApplyFToColumns:
         apply_F_to_columns(M_sparse, lambda x: x * 3, buckets, output_tensor=output)
         assert torch.allclose(output.to_dense(), 3 * M_dense)
 
+    def test_inplace_partial_buckets_keep_other_columns(self):
+        """Projecting one column group must not wipe columns owned by another group.
+
+        MatchingSolver applies each projection entry into the same CSC buffer.
+        A second group therefore has to see the first group's updated values,
+        and columns it does not own have to stay unchanged.
+        """
+        M_dense = torch.tensor(
+            [
+                [1.0, 2.0, 3.0],
+                [0.0, 4.0, 0.0],
+                [5.0, 0.0, 6.0],
+            ]
+        )
+        output = M_dense.to_sparse_csc()
+
+        apply_F_to_columns(output, lambda x: x * 10, [torch.tensor([0])], output_tensor=output)
+
+        expected = M_dense.clone()
+        expected[:, 0] *= 10
+        assert torch.allclose(output.to_dense(), expected)
+
+        apply_F_to_columns(output, lambda x: x * 3, [torch.tensor([2])], output_tensor=output)
+        expected[:, 2] *= 3
+        assert torch.allclose(output.to_dense(), expected)
+        # Column 1 was in neither group.
+        assert torch.allclose(output.to_dense()[:, 1], M_dense[:, 1])
+
     def test_empty_bucket_skipped(self):
         """Empty buckets should be harmlessly skipped."""
         M_dense = torch.tensor([[1.0, 2.0], [3.0, 4.0]])
